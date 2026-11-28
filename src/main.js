@@ -256,8 +256,11 @@ function initReportForm() {
   const feedback = document.getElementById("report-feedback");
   if (!form || !feedback) return;
 
-  // Submit classico HTML (niente fetch/AJAX): evita blocchi WAF "Forbidden fra1::…"
-  form.setAttribute("action", "/invio.php");
+  // POST su Vercel (bypass WAF Forbidden del hosting FTP)
+  form.setAttribute(
+    "action",
+    "https://rigamonti-sostenibilita.vercel.app/api/invio"
+  );
   form.setAttribute("method", "post");
 
   const params = new URLSearchParams(window.location.search);

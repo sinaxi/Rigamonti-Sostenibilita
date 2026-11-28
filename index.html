@@ -137,7 +137,7 @@
             <form
               class="report-form"
               id="report-form"
-              action="/invio.php"
+              action="https://rigamonti-sostenibilita.vercel.app/api/invio"
               method="post"
               accept-charset="UTF-8"
             >
@@ -426,7 +426,10 @@
           if (form) form.scrollIntoView({ behavior: "smooth", block: "center" });
         }
         if (form) {
-          form.setAttribute("action", "/invio.php");
+          form.setAttribute(
+            "action",
+            "https://rigamonti-sostenibilita.vercel.app/api/invio"
+          );
           form.setAttribute("method", "post");
         }
       })();
