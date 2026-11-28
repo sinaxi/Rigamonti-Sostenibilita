@@ -36,9 +36,43 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
   json_exit(405, array('ok' => false, 'error' => 'Metodo non consentito'));
 }
 
+function wants_json_response() {
+  $accept = isset($_SERVER['HTTP_ACCEPT']) ? $_SERVER['HTTP_ACCEPT'] : '';
+  $contentType = isset($_SERVER['CONTENT_TYPE']) ? $_SERVER['CONTENT_TYPE'] : (isset($_SERVER['HTTP_CONTENT_TYPE']) ? $_SERVER['HTTP_CONTENT_TYPE'] : '');
+  $xrw = isset($_SERVER['HTTP_X_REQUESTED_WITH']) ? $_SERVER['HTTP_X_REQUESTED_WITH'] : '';
+  if (stripos($accept, 'application/json') !== false) {
+    return true;
+  }
+  if (stripos($contentType, 'application/json') !== false) {
+    return true;
+  }
+  if (stripos($xrw, 'xmlhttprequest') !== false) {
+    return true;
+  }
+  return false;
+}
+
+function form_exit($status, $payload) {
+  if (wants_json_response()) {
+    json_exit($status, $payload);
+  }
+  $target = '/';
+  if (!empty($payload['ok'])) {
+    $target = '/?inviato=1#report-title';
+  } else {
+    $err = isset($payload['error']) && is_string($payload['error']) ? $payload['error'] : 'Invio non riuscito';
+    $target = '/?errore=' . rawurlencode($err) . '#report-title';
+  }
+  while (ob_get_level() > 0) {
+    @ob_end_clean();
+  }
+  header('Location: ' . $target, true, 303);
+  exit;
+}
+
 $configPath = __DIR__ . '/config.php';
 if (!is_file($configPath)) {
-  json_exit(500, array('ok' => false, 'error' => 'Configurazione assente (config.php)'));
+  form_exit(500, array('ok' => false, 'error' => 'Configurazione assente (config.php)'));
 }
 
 $config = require $configPath;
@@ -48,7 +82,7 @@ $mailFrom = trim((string) (isset($config['mail_from']) ? $config['mail_from'] : 
 $mailSubject = trim((string) (isset($config['mail_subject']) ? $config['mail_subject'] : 'ESG Rigamonti - Richiesta Report di Sostenibilità 2025'));
 
 if ($apiKey === '' || strpos($apiKey, 're_xxx') === 0) {
-  json_exit(500, array('ok' => false, 'error' => 'RESEND_API_KEY non configurata'));
+  form_exit(500, array('ok' => false, 'error' => 'RESEND_API_KEY non configurata'));
 }
 
 $raw = file_get_contents('php://input');
@@ -69,11 +103,11 @@ $privacy = isset($data['privacy']) ? $data['privacy'] : false;
 $privacyOk = ($privacy === true || $privacy === '1' || $privacy === 'on' || $privacy === 'true');
 
 if ($nome === '' || $cognome === '' || $email === '' || !$privacyOk) {
-  json_exit(422, array('ok' => false, 'error' => 'Compila tutti i campi obbligatori'));
+  form_exit(422, array('ok' => false, 'error' => 'Compila tutti i campi obbligatori'));
 }
 
 if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-  json_exit(422, array('ok' => false, 'error' => 'Email non valida'));
+  form_exit(422, array('ok' => false, 'error' => 'Email non valida'));
 }
 
 $safeNome = htmlspecialchars($nome, ENT_QUOTES, 'UTF-8');
@@ -105,7 +139,7 @@ $payload = array(
 );
 
 if (!function_exists('curl_init')) {
-  json_exit(500, array('ok' => false, 'error' => 'cURL non disponibile sul server'));
+  form_exit(500, array('ok' => false, 'error' => 'cURL non disponibile sul server'));
 }
 
 $ch = curl_init('https://api.resend.com/emails');
@@ -127,7 +161,7 @@ $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
 curl_close($ch);
 
 if ($responseBody === false) {
-  json_exit(502, array('ok' => false, 'error' => 'Errore di connessione a Resend: ' . $curlErr));
+  form_exit(502, array('ok' => false, 'error' => 'Errore di connessione a Resend: ' . $curlErr));
 }
 
 $decoded = json_decode($responseBody, true);
@@ -145,7 +179,7 @@ if ($status < 200 || $status >= 300) {
   } elseif (is_string($responseBody) && $responseBody !== '') {
     $msg = $responseBody;
   }
-  json_exit(502, array('ok' => false, 'error' => $msg));
+  form_exit(502, array('ok' => false, 'error' => $msg));
 }
 
 $id = null;
@@ -153,4 +187,4 @@ if (is_array($decoded) && isset($decoded['id']) && is_string($decoded['id'])) {
   $id = $decoded['id'];
 }
 
-json_exit(200, array('ok' => true, 'id' => $id));
+form_exit(200, array('ok' => true, 'id' => $id));

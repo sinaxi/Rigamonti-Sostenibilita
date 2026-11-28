@@ -243,10 +243,30 @@ function toErrorMessage(value) {
   return "";
 }
 
+function showReportFeedback(feedback, message) {
+  feedback.hidden = false;
+  feedback.textContent =
+    !message || message === "[object Object]" || message.toLowerCase() === "forbidden"
+      ? "Invio non riuscito. Riprova più tardi."
+      : message;
+}
+
 function initReportForm() {
   const form = document.getElementById("report-form");
   const feedback = document.getElementById("report-feedback");
   if (!form || !feedback) return;
+
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("inviato") === "1") {
+    showReportFeedback(
+      feedback,
+      "Grazie. Ti invieremo a breve il link per scaricare il Report di Sostenibilità 2025."
+    );
+    form.scrollIntoView({ behavior: "smooth", block: "center" });
+  } else if (params.get("errore")) {
+    showReportFeedback(feedback, params.get("errore"));
+    form.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
 
   const submitBtn = form.querySelector('button[type="submit"]');
 
@@ -258,22 +278,15 @@ function initReportForm() {
     }
 
     const formData = new FormData(form);
-    const payload = {
-      nome: String(formData.get("nome") || "").trim(),
-      cognome: String(formData.get("cognome") || "").trim(),
-      email: String(formData.get("email") || "").trim(),
-      privacy: formData.get("privacy") === "on",
-    };
-
-    feedback.hidden = false;
-    feedback.textContent = "Invio in corso…";
+    showReportFeedback(feedback, "Invio in corso…");
     if (submitBtn) submitBtn.disabled = true;
 
     try {
-      const res = await fetch("/send-report.php", {
+      // FormData (no JSON) = meno blocchi WAF/ModSecurity tipo "Forbidden"
+      const res = await fetch(form.action || "/send-report.php", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify(payload),
+        headers: { Accept: "application/json" },
+        body: formData,
         credentials: "same-origin",
       });
 
@@ -285,7 +298,6 @@ function initReportForm() {
         data = {};
       }
 
-      // Successo se ok:true, anche se il body ha warning PHP intorno
       const looksOk =
         data.ok === true ||
         data.ok === "true" ||
@@ -293,8 +305,10 @@ function initReportForm() {
         /"ok"\s*:\s*true/.test(rawText);
 
       if (looksOk) {
-        feedback.textContent =
-          "Grazie. Ti invieremo a breve il link per scaricare il Report di Sostenibilità 2025.";
+        showReportFeedback(
+          feedback,
+          "Grazie. Ti invieremo a breve il link per scaricare il Report di Sostenibilità 2025."
+        );
         form.reset();
         return;
       }
@@ -303,14 +317,17 @@ function initReportForm() {
         toErrorMessage(data.error) ||
         toErrorMessage(data.detail) ||
         toErrorMessage(data.message) ||
-        (res.ok ? "Risposta non valida dal server." : `Invio non riuscito (${res.status}).`);
+        (rawText && rawText.length < 120 && !rawText.trim().startsWith("<")
+          ? rawText.trim()
+          : "") ||
+        (res.status === 403
+          ? "Accesso negato dal server (403). Contatta l’assistenza hosting."
+          : `Invio non riuscito (${res.status || "rete"}).`);
 
-      feedback.textContent =
-        !message || message === "[object Object]"
-          ? "Invio non riuscito. Riprova più tardi."
-          : message;
+      showReportFeedback(feedback, message);
     } catch (_) {
-      feedback.textContent = "Invio non riuscito. Controlla la connessione e riprova.";
+      // Fallback: submit classico HTML se fetch fallisce
+      form.submit();
     } finally {
       if (submitBtn) submitBtn.disabled = false;
     }

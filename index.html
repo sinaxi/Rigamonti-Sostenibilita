@@ -134,7 +134,13 @@
               Inserisci il tuo nome e la tua email per ricevere un messaggio con il link per
               scaricare una copia del documento in formato PDF!
             </p>
-            <form class="report-form" id="report-form" novalidate>
+            <form
+              class="report-form"
+              id="report-form"
+              action="/send-report.php"
+              method="post"
+              novalidate
+            >
               <div class="report-form__row">
                 <label class="sr-only" for="nome">Nome</label>
                 <input id="nome" name="nome" type="text" placeholder="Nome*" required autocomplete="given-name" />
