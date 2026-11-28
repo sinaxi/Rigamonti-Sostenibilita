@@ -226,6 +226,23 @@ function initCertSwitcher() {
   renderCerts("RIGAMONTI");
 }
 
+function toErrorMessage(value) {
+  if (value == null) return "";
+  if (typeof value === "string") return value.trim();
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (typeof value === "object") {
+    if (typeof value.message === "string" && value.message.trim()) return value.message.trim();
+    if (typeof value.error === "string" && value.error.trim()) return value.error.trim();
+    try {
+      const encoded = JSON.stringify(value);
+      return encoded && encoded !== "{}" ? encoded : "";
+    } catch (_) {
+      return "";
+    }
+  }
+  return "";
+}
+
 function initReportForm() {
   const form = document.getElementById("report-form");
   const feedback = document.getElementById("report-feedback");
@@ -253,21 +270,47 @@ function initReportForm() {
     if (submitBtn) submitBtn.disabled = true;
 
     try {
-      const res = await fetch("send-report.php", {
+      const res = await fetch("/send-report.php", {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify(payload),
+        credentials: "same-origin",
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || "Invio non riuscito. Riprova più tardi.");
+
+      const rawText = await res.text();
+      let data = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch (_) {
+        data = {};
       }
+
+      // Successo se ok:true, anche se il body ha warning PHP intorno
+      const looksOk =
+        data.ok === true ||
+        data.ok === "true" ||
+        data.ok === 1 ||
+        /"ok"\s*:\s*true/.test(rawText);
+
+      if (looksOk) {
+        feedback.textContent =
+          "Grazie. Ti invieremo a breve il link per scaricare il Report di Sostenibilità 2025.";
+        form.reset();
+        return;
+      }
+
+      const message =
+        toErrorMessage(data.error) ||
+        toErrorMessage(data.detail) ||
+        toErrorMessage(data.message) ||
+        (res.ok ? "Risposta non valida dal server." : `Invio non riuscito (${res.status}).`);
+
       feedback.textContent =
-        "Grazie. Ti invieremo a breve il link per scaricare il Report di Sostenibilità 2025.";
-      form.reset();
-    } catch (err) {
-      feedback.textContent =
-        err instanceof Error ? err.message : "Invio non riuscito. Riprova più tardi.";
+        !message || message === "[object Object]"
+          ? "Invio non riuscito. Riprova più tardi."
+          : message;
+    } catch (_) {
+      feedback.textContent = "Invio non riuscito. Controlla la connessione e riprova.";
     } finally {
       if (submitBtn) submitBtn.disabled = false;
     }

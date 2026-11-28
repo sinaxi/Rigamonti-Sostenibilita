@@ -1,8 +1,29 @@
 <?php
 declare(strict_types=1);
 
-header('Content-Type: application/json; charset=utf-8');
-header('X-Content-Type-Options: nosniff');
+// Evita warning/notice PHP che corrompono il JSON verso il browser
+if (function_exists('ini_set')) {
+  @ini_set('display_errors', '0');
+}
+@error_reporting(E_ALL);
+if (function_exists('ob_get_level')) {
+  while (ob_get_level() > 0) {
+    @ob_end_clean();
+  }
+}
+ob_start();
+
+function json_exit($status, $payload) {
+  while (ob_get_level() > 0) {
+    @ob_end_clean();
+  }
+  http_response_code($status);
+  header('Content-Type: application/json; charset=utf-8');
+  header('X-Content-Type-Options: nosniff');
+  header('Cache-Control: no-store');
+  echo json_encode($payload);
+  exit;
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
   header('Access-Control-Allow-Methods: POST, OPTIONS');
@@ -12,16 +33,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-  http_response_code(405);
-  echo json_encode(array('ok' => false, 'error' => 'Metodo non consentito'));
-  exit;
+  json_exit(405, array('ok' => false, 'error' => 'Metodo non consentito'));
 }
 
 $configPath = __DIR__ . '/config.php';
 if (!is_file($configPath)) {
-  http_response_code(500);
-  echo json_encode(array('ok' => false, 'error' => 'Configurazione assente (config.php)'));
-  exit;
+  json_exit(500, array('ok' => false, 'error' => 'Configurazione assente (config.php)'));
 }
 
 $config = require $configPath;
@@ -31,9 +48,7 @@ $mailFrom = trim((string) (isset($config['mail_from']) ? $config['mail_from'] : 
 $mailSubject = trim((string) (isset($config['mail_subject']) ? $config['mail_subject'] : 'ESG Rigamonti - Richiesta Report di Sostenibilità 2025'));
 
 if ($apiKey === '' || strpos($apiKey, 're_xxx') === 0) {
-  http_response_code(500);
-  echo json_encode(array('ok' => false, 'error' => 'RESEND_API_KEY non configurata'));
-  exit;
+  json_exit(500, array('ok' => false, 'error' => 'RESEND_API_KEY non configurata'));
 }
 
 $raw = file_get_contents('php://input');
@@ -54,15 +69,11 @@ $privacy = isset($data['privacy']) ? $data['privacy'] : false;
 $privacyOk = ($privacy === true || $privacy === '1' || $privacy === 'on' || $privacy === 'true');
 
 if ($nome === '' || $cognome === '' || $email === '' || !$privacyOk) {
-  http_response_code(422);
-  echo json_encode(array('ok' => false, 'error' => 'Compila tutti i campi obbligatori'));
-  exit;
+  json_exit(422, array('ok' => false, 'error' => 'Compila tutti i campi obbligatori'));
 }
 
 if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-  http_response_code(422);
-  echo json_encode(array('ok' => false, 'error' => 'Email non valida'));
-  exit;
+  json_exit(422, array('ok' => false, 'error' => 'Email non valida'));
 }
 
 $safeNome = htmlspecialchars($nome, ENT_QUOTES, 'UTF-8');
@@ -94,9 +105,7 @@ $payload = array(
 );
 
 if (!function_exists('curl_init')) {
-  http_response_code(500);
-  echo json_encode(array('ok' => false, 'error' => 'cURL non disponibile sul server'));
-  exit;
+  json_exit(500, array('ok' => false, 'error' => 'cURL non disponibile sul server'));
 }
 
 $ch = curl_init('https://api.resend.com/emails');
@@ -108,7 +117,8 @@ curl_setopt_array($ch, array(
     'Content-Type: application/json',
   ),
   CURLOPT_POSTFIELDS => json_encode($payload),
-  CURLOPT_TIMEOUT => 20,
+  CURLOPT_TIMEOUT => 25,
+  CURLOPT_CONNECTTIMEOUT => 10,
 ));
 
 $responseBody = curl_exec($ch);
@@ -117,28 +127,30 @@ $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
 curl_close($ch);
 
 if ($responseBody === false) {
-  http_response_code(502);
-  echo json_encode(array('ok' => false, 'error' => 'Errore di connessione a Resend', 'detail' => $curlErr));
-  exit;
+  json_exit(502, array('ok' => false, 'error' => 'Errore di connessione a Resend: ' . $curlErr));
 }
 
 $decoded = json_decode($responseBody, true);
 
 if ($status < 200 || $status >= 300) {
-  http_response_code(502);
-  $msg = $responseBody;
+  $msg = 'Invio email non riuscito';
   if (is_array($decoded)) {
-    if (isset($decoded['message'])) {
+    if (isset($decoded['message']) && is_string($decoded['message'])) {
       $msg = $decoded['message'];
-    } elseif (isset($decoded['error'])) {
-      $msg = is_string($decoded['error']) ? $decoded['error'] : json_encode($decoded['error']);
+    } elseif (isset($decoded['error']) && is_string($decoded['error'])) {
+      $msg = $decoded['error'];
+    } elseif (isset($decoded['error']['message']) && is_string($decoded['error']['message'])) {
+      $msg = $decoded['error']['message'];
     }
+  } elseif (is_string($responseBody) && $responseBody !== '') {
+    $msg = $responseBody;
   }
-  echo json_encode(array('ok' => false, 'error' => 'Invio email non riuscito', 'detail' => $msg));
-  exit;
+  json_exit(502, array('ok' => false, 'error' => $msg));
 }
 
-echo json_encode(array(
-  'ok' => true,
-  'id' => (is_array($decoded) && isset($decoded['id'])) ? $decoded['id'] : null,
-));
+$id = null;
+if (is_array($decoded) && isset($decoded['id']) && is_string($decoded['id'])) {
+  $id = $decoded['id'];
+}
+
+json_exit(200, array('ok' => true, 'id' => $id));
