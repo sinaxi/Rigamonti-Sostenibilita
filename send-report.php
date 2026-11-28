@@ -96,6 +96,12 @@ if (stripos($contentType, 'application/json') !== false) {
   $data = $_POST;
 }
 
+// Honeypot: se compilato è un bot
+$honeypot = trim((string) (isset($data['website']) ? $data['website'] : ''));
+if ($honeypot !== '') {
+  form_exit(200, array('ok' => true, 'id' => null));
+}
+
 $nome = trim((string) (isset($data['nome']) ? $data['nome'] : ''));
 $cognome = trim((string) (isset($data['cognome']) ? $data['cognome'] : ''));
 $email = trim((string) (isset($data['email']) ? $data['email'] : ''));

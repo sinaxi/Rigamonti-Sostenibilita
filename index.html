@@ -137,10 +137,20 @@
             <form
               class="report-form"
               id="report-form"
-              action="/send-report.php"
+              action="/invio.php"
               method="post"
-              novalidate
+              accept-charset="UTF-8"
             >
+              <!-- honeypot anti-bot: deve restare vuoto -->
+              <input
+                type="text"
+                name="website"
+                value=""
+                tabindex="-1"
+                autocomplete="off"
+                aria-hidden="true"
+                style="position:absolute;left:-9999px;height:0;width:0;opacity:0"
+              />
               <div class="report-form__row">
                 <label class="sr-only" for="nome">Nome</label>
                 <input id="nome" name="nome" type="text" placeholder="Nome*" required autocomplete="given-name" />
@@ -395,5 +405,31 @@
     </footer>
 
     <script type="module" src="/src/main.js"></script>
+    <!-- Fallback se il bundle Vite non è caricato (asset 404 su FTP) -->
+    <script>
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        var feedback = document.getElementById("report-feedback");
+        var form = document.getElementById("report-form");
+        if (!feedback) return;
+        if (params.get("inviato") === "1") {
+          feedback.hidden = false;
+          feedback.textContent =
+            "Grazie. Ti invieremo a breve il link per scaricare il Report di Sostenibilità 2025.";
+          if (form) form.scrollIntoView({ behavior: "smooth", block: "center" });
+        } else if (params.get("errore")) {
+          var err = params.get("errore") || "";
+          feedback.hidden = false;
+          feedback.textContent = /forbidden/i.test(err)
+            ? "Invio bloccato dal firewall del server. Riprova o contatta l’assistenza hosting."
+            : err;
+          if (form) form.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+        if (form) {
+          form.setAttribute("action", "/invio.php");
+          form.setAttribute("method", "post");
+        }
+      })();
+    </script>
   </body>
 </html>

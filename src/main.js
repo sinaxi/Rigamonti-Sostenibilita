@@ -256,6 +256,10 @@ function initReportForm() {
   const feedback = document.getElementById("report-feedback");
   if (!form || !feedback) return;
 
+  // Submit classico HTML (niente fetch/AJAX): evita blocchi WAF "Forbidden fra1::…"
+  form.setAttribute("action", "/invio.php");
+  form.setAttribute("method", "post");
+
   const params = new URLSearchParams(window.location.search);
   if (params.get("inviato") === "1") {
     showReportFeedback(
@@ -263,73 +267,25 @@ function initReportForm() {
       "Grazie. Ti invieremo a breve il link per scaricare il Report di Sostenibilità 2025."
     );
     form.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (window.history && window.history.replaceState) {
+      window.history.replaceState({}, "", `${window.location.pathname}#report-title`);
+    }
   } else if (params.get("errore")) {
-    showReportFeedback(feedback, params.get("errore"));
+    const err = params.get("errore") || "";
+    showReportFeedback(
+      feedback,
+      /forbidden/i.test(err)
+        ? "Invio bloccato dal firewall del server. Riprova o contatta l’assistenza hosting."
+        : err
+    );
     form.scrollIntoView({ behavior: "smooth", block: "center" });
   }
 
   const submitBtn = form.querySelector('button[type="submit"]');
-
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (!form.checkValidity()) {
-      form.reportValidity();
-      return;
-    }
-
-    const formData = new FormData(form);
-    showReportFeedback(feedback, "Invio in corso…");
-    if (submitBtn) submitBtn.disabled = true;
-
-    try {
-      // FormData (no JSON) = meno blocchi WAF/ModSecurity tipo "Forbidden"
-      const res = await fetch(form.action || "/send-report.php", {
-        method: "POST",
-        headers: { Accept: "application/json" },
-        body: formData,
-        credentials: "same-origin",
-      });
-
-      const rawText = await res.text();
-      let data = {};
-      try {
-        data = rawText ? JSON.parse(rawText) : {};
-      } catch (_) {
-        data = {};
-      }
-
-      const looksOk =
-        data.ok === true ||
-        data.ok === "true" ||
-        data.ok === 1 ||
-        /"ok"\s*:\s*true/.test(rawText);
-
-      if (looksOk) {
-        showReportFeedback(
-          feedback,
-          "Grazie. Ti invieremo a breve il link per scaricare il Report di Sostenibilità 2025."
-        );
-        form.reset();
-        return;
-      }
-
-      const message =
-        toErrorMessage(data.error) ||
-        toErrorMessage(data.detail) ||
-        toErrorMessage(data.message) ||
-        (rawText && rawText.length < 120 && !rawText.trim().startsWith("<")
-          ? rawText.trim()
-          : "") ||
-        (res.status === 403
-          ? "Accesso negato dal server (403). Contatta l’assistenza hosting."
-          : `Invio non riuscito (${res.status || "rete"}).`);
-
-      showReportFeedback(feedback, message);
-    } catch (_) {
-      // Fallback: submit classico HTML se fetch fallisce
-      form.submit();
-    } finally {
-      if (submitBtn) submitBtn.disabled = false;
+  form.addEventListener("submit", () => {
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      showReportFeedback(feedback, "Invio in corso…");
     }
   });
 }
