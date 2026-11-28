@@ -231,16 +231,46 @@ function initReportForm() {
   const feedback = document.getElementById("report-feedback");
   if (!form || !feedback) return;
 
-  form.addEventListener("submit", (e) => {
+  const submitBtn = form.querySelector('button[type="submit"]');
+
+  form.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!form.checkValidity()) {
       form.reportValidity();
       return;
     }
+
+    const formData = new FormData(form);
+    const payload = {
+      nome: String(formData.get("nome") || "").trim(),
+      cognome: String(formData.get("cognome") || "").trim(),
+      email: String(formData.get("email") || "").trim(),
+      privacy: formData.get("privacy") === "on",
+    };
+
     feedback.hidden = false;
-    feedback.textContent =
-      "Grazie. Ti invieremo a breve il link per scaricare il Report di Sostenibilità 2025.";
-    form.reset();
+    feedback.textContent = "Invio in corso…";
+    if (submitBtn) submitBtn.disabled = true;
+
+    try {
+      const res = await fetch("send-report.php", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "Invio non riuscito. Riprova più tardi.");
+      }
+      feedback.textContent =
+        "Grazie. Ti invieremo a breve il link per scaricare il Report di Sostenibilità 2025.";
+      form.reset();
+    } catch (err) {
+      feedback.textContent =
+        err instanceof Error ? err.message : "Invio non riuscito. Riprova più tardi.";
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
   });
 }
 

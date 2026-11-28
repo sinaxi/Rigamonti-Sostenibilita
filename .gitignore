@@ -1,6 +1,9 @@
 node_modules
 dist
+ftp-deploy
 .DS_Store
 .impeccable
 ref
 *.local
+.vercel
+config.php
